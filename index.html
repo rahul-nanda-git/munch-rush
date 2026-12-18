@@ -39,16 +39,10 @@ h1{font-size:clamp(44px,13vw,72px);line-height:1;margin:0;color:var(--sun);text-
 .big{font-size:64px;line-height:1;color:var(--sun);font-weight:800}
 .note{font-size:14px;opacity:.85;min-height:20px}
 .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-.by{font-size:17px;margin-top:-4px}.by b{color:var(--sun)}
-.credit{display:grid;gap:2px;font-size:14px;opacity:.9;margin-top:6px}
-.credit a{color:var(--sun);font-weight:800;text-decoration:none;padding:6px 10px;border-radius:10px}
-.credit a:focus-visible{outline:2px solid var(--paper)}
-.copy{font-size:12px;opacity:.7}
 </style>
 <section class="screen" id="menu">
   <div class="card">
     <h1>Munch<br>Rush</h1>
-    <p class="by">a game by <b>Rahul Nanda</b></p>
     <p>Open your mouth to catch the falling treats. Keep your mouth shut when bombs fly by. Keep the hunger bar full!</p>
     <div class="row">
       <button id="playCam">Play with camera</button>
@@ -56,10 +50,6 @@ h1{font-size:clamp(44px,13vw,72px);line-height:1;margin:0;color:var(--sun);text-
     </div>
     <p class="note" id="msg"></p>
     <p class="note" id="bestMenu"></p>
-    <div class="credit">
-      <span>Powered by <a href="https://nearbuystore.in" target="_blank" rel="noopener">Nearbuystore.in</a></span>
-      <span class="copy">© 2026 Rahul Nanda. All rights reserved.</span>
-    </div>
   </div>
 </section>
 <section class="screen" id="over" hidden>
@@ -68,10 +58,6 @@ h1{font-size:clamp(44px,13vw,72px);line-height:1;margin:0;color:var(--sun);text-
     <div class="big" id="final">0</div>
     <p id="bestOver"></p>
     <div class="row"><button id="again">Play again</button><button id="home" class="alt">Menu</button></div>
-    <div class="credit">
-      <span>Munch Rush by <b>Rahul Nanda</b></span>
-      <span>Powered by <a href="https://nearbuystore.in" target="_blank" rel="noopener">Nearbuystore.in</a></span>
-    </div>
   </div>
 </section>
 
@@ -232,11 +218,6 @@ function drawHUD(){
   cx.fillStyle='rgba(20,39,43,.7)';cx.beginPath();cx.roundRect(bx-4,by-4,bw+8,22,11);cx.fill();
   cx.fillStyle=hunger<.25?'#ff5a36':'#3ddc97';cx.beginPath();cx.roundRect(bx,by,bw*hunger,14,7);cx.fill();
   cx.font="600 13px 'Baloo 2',system-ui";cx.textAlign='center';cx.fillStyle='#fff8e1';cx.strokeStyle='#14272b';cx.lineWidth=4;cx.strokeText('hunger',W/2,by+18);cx.fillText('hunger',W/2,by+18);
-  // watermark: shows in screenshots and screen recordings
-  const bot=H-Math.max(16,(parseInt(getComputedStyle(document.body).paddingBottom)||0)+16);
-  cx.globalAlpha=.85;cx.font="800 14px 'Baloo 2',system-ui";cx.textAlign='center';cx.textBaseline='alphabetic';
-  cx.lineWidth=4;cx.strokeStyle='#14272b';const wm='Munch Rush by Rahul Nanda · Nearbuystore.in';
-  cx.strokeText(wm,W/2,bot);cx.fillStyle='#fff8e1';cx.fillText(wm,W/2,bot);cx.globalAlpha=1;cx.textBaseline='top';
   if(input==='cam'&&!mouth.seen){cx.font="800 22px 'Baloo 2',system-ui";cx.strokeText('Show your face to the camera',W/2,H/2);cx.fillText('Show your face to the camera',W/2,H/2)}
 }
 function drawFX(dt){
