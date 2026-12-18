@@ -1,5 +1,9 @@
 # Munch Rush: AR face game
 
+**Created by Rahul Nanda** · Powered by [Nearbuystore.in](https://nearbuystore.in)
+
+© 2026 Rahul Nanda. All rights reserved. See [LICENSE](LICENSE).
+
 Food falls from the top of the screen. Open your mouth on camera to catch it, and keep your mouth shut when a bomb goes past.
 
 - Treats give 10 or 15 points. The gold star gives 50 points. Every 5 catches in a row raise the multiplier, up to x5.

@@ -1,17 +1,38 @@
 {
   "name": "Munch Rush",
   "short_name": "Munch Rush",
-  "description": "AR face game: open your mouth to catch falling treats and dodge the bombs.",
+  "description": "Munch Rush by Rahul Nanda. AR face game: open your mouth to catch falling treats and dodge the bombs. Powered by Nearbuystore.in.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "portrait",
   "background_color": "#14272b",
   "theme_color": "#14272b",
-  "categories": ["games", "entertainment"],
+  "categories": [
+    "games",
+    "entertainment"
+  ],
   "icons": [
-    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
-    {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
-  ]
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "author": "Rahul Nanda",
+  "developer": {
+    "name": "Rahul Nanda",
+    "url": "https://nearbuystore.in"
+  }
 }
