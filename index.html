@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Munch Rush</title>
+<meta name="claude:search" content="Munch Rush is an AR face-filter game: food falls down the screen and the player opens their mouth on camera to catch it while avoiding bombs. It uses face tracking on the selfie camera, with a touch mode where you drag and hold to munch. Bright yellow and pink arcade look, like a Snapchat or TikTok lens game.">
+<meta name="theme-color" content="#14272b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#14272b;--sun:#ffd23f;--pink:#ff3d7f;--mint:#3ddc97;--paper:#fff8e1}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--paper);font:16px/1.4 'Baloo 2',system-ui,sans-serif;touch-action:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:800 20px 'Baloo 2',system-ui,sans-serif;border:0;border-radius:18px;padding:12px 26px;min-height:54px;cursor:pointer;color:var(--ink);background:var(--sun);box-shadow:0 6px 0 #c99a00}
+button:active{transform:translateY(4px);box-shadow:0 2px 0 #c99a00}
+button:focus-visible{outline:3px solid var(--paper);outline-offset:3px}
+button.alt{background:var(--paper);box-shadow:0 6px 0 #c9bfa0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<video id="cam" playsinline muted style="display:none"></video>
+
+<style>
+.screen{position:fixed;inset:0;display:grid;place-items:center;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));text-align:center;background:rgba(20,39,43,.55)}
+.screen[hidden]{display:none}
+.card{max-width:420px;width:100%;display:grid;gap:14px;justify-items:center}
+h1{font-size:clamp(44px,13vw,72px);line-height:1;margin:0;color:var(--sun);text-shadow:0 5px 0 var(--pink)}
+.card p{margin:0;font-size:18px}
+.big{font-size:64px;line-height:1;color:var(--sun);font-weight:800}
+.note{font-size:14px;opacity:.85;min-height:20px}
+.row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+</style>
+<section class="screen" id="menu">
+  <div class="card">
+    <h1>Munch<br>Rush</h1>
+    <p>Open your mouth to catch the falling treats. Keep your mouth shut when bombs fly by. Keep the hunger bar full!</p>
+    <div class="row">
+      <button id="playCam">Play with camera</button>
+      <button id="playTouch" class="alt">Play with touch</button>
+    </div>
+    <p class="note" id="msg"></p>
+    <p class="note" id="bestMenu"></p>
+  </div>
+</section>
+<section class="screen" id="over" hidden>
+  <div class="card">
+    <p>You munched</p>
+    <div class="big" id="final">0</div>
+    <p id="bestOver"></p>
+    <div class="row"><button id="again">Play again</button><button id="home" class="alt">Menu</button></div>
+  </div>
+</section>
+
+<script type="module">
+{
+const $=s=>document.querySelector(s);
+const cv=$('#game'),cx=cv.getContext('2d'),video=$('#cam');
+let W=0,H=0;
+function resize(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;cx.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',resize);resize();
+
+let best=0;try{best=+localStorage.getItem('munchBest')||0}catch(e){}
+const showBest=()=>{$('#bestMenu').textContent=best?`Best: ${best}`:''};showBest();
+
+// ---------- sound ----------
+let ac=null;
+function beep(f,d=.08,type='square',v=.06){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;g.gain.value=v;g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}
+const buzz=ms=>{try{navigator.vibrate?.(ms)}catch(e){}};
+
+// ---------- input ----------
+let input='touch',landmarker=null,lastVT=-1;
+const mouth={x:0,y:0,tx:0,ty:0,w:90,open:false,amt:0,seen:false};
+cv.addEventListener('pointermove',e=>{if(input==='touch'){mouth.tx=e.clientX;mouth.ty=e.clientY;mouth.seen=true}});
+cv.addEventListener('pointerdown',e=>{if(input==='touch'){mouth.tx=e.clientX;mouth.ty=e.clientY;mouth.seen=true;mouth.open=true}});
+addEventListener('pointerup',()=>{if(input==='touch')mouth.open=false});
+addEventListener('pointercancel',()=>{if(input==='touch')mouth.open=false});
+
+async function startCamera(){
+  const msg=$('#msg');msg.textContent='Starting camera…';
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+  video.srcObject=stream;await video.play();
+  msg.textContent='Loading face tracking…';
+  const v='0.10.14';
+  const {FaceLandmarker,FilesetResolver}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${v}/vision_bundle.mjs`);
+  const files=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${v}/wasm`);
+  const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:d},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true});
+  try{landmarker=await FaceLandmarker.createFromOptions(files,opts('GPU'))}
+  catch(e){landmarker=await FaceLandmarker.createFromOptions(files,opts('CPU'))}
+  msg.textContent='';
+}
+
+function coverRect(){const vw=video.videoWidth||640,vh=video.videoHeight||480,s=Math.max(W/vw,H/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:(H-dh)/2,dw,dh}}
+
+function track(){
+  if(input!=='cam'||!landmarker||video.readyState<2||video.currentTime===lastVT)return;
+  lastVT=video.currentTime;
+  const r=landmarker.detectForVideo(video,performance.now()),lm=r.faceLandmarks?.[0];
+  if(!lm){mouth.seen=false;mouth.open=false;return}
+  const {ox,oy,dw,dh}=coverRect(),P=i=>({x:W-(ox+lm[i].x*dw),y:oy+lm[i].y*dh});
+  const up=P(13),lo=P(14),l=P(61),rr=P(291);
+  mouth.tx=(up.x+lo.x)/2;mouth.ty=(up.y+lo.y)/2;
+  mouth.w=Math.max(50,Math.hypot(l.x-rr.x,l.y-rr.y));
+  let jaw=r.faceBlendshapes?.[0]?.categories?.find(c=>c.categoryName==='jawOpen')?.score;
+  if(jaw==null)jaw=Math.min(1,Math.hypot(up.x-lo.x,up.y-lo.y)/mouth.w*1.6);
+  mouth.amt=jaw;mouth.open=jaw>.3;mouth.seen=true;
+}
+
+// ---------- game ----------
+const KINDS=[
+  {k:'donut',pts:10,w:30},{k:'berry',pts:10,w:30},{k:'cherry',pts:15,w:20},
+  {k:'cookie',pts:10,w:25},{k:'star',pts:50,w:5,gold:true},{k:'bomb',w:0,bad:true}
+];
+let state='menu',items=[],fx=[],score=0,lives=3,hunger=1,combo=0,t=0,spawnT=0,shake=0,flash=0;
+
+function pick(){
+  const bombChance=Math.min(.32,.12+t/400);
+  if(Math.random()<bombChance)return KINDS[5];
+  let n=Math.random()*130;for(const k of KINDS.slice(0,5)){if((n-=k.w)<0)return k}return KINDS[0];
+}
+function spawn(){
+  const k=pick(),r=Math.max(26,Math.min(W,H)*.06);
+  items.push({...k,x:r+Math.random()*(W-2*r),y:-r,r,vy:(H*.18+t*2.2)*(0.85+Math.random()*.3),rot:Math.random()*6,vr:(Math.random()-.5)*3});
+}
+function start(mode){
+  input=mode;state='play';items=[];fx=[];score=0;lives=3;hunger=1;combo=0;t=0;spawnT=0;
+  if(mode==='touch'){mouth.tx=W/2;mouth.ty=H*.78;mouth.x=mouth.tx;mouth.y=mouth.ty;mouth.w=Math.min(110,W*.24);mouth.seen=true}
+  $('#menu').hidden=true;$('#over').hidden=true;
+}
+function end(){
+  state='over';buzz([60,40,120]);beep(180,.4,'sawtooth',.08);
+  if(score>best){best=score;try{localStorage.setItem('munchBest',best)}catch(e){}}
+  $('#final').textContent=score;$('#bestOver').textContent=score>0&&score>=best?'New best!':`Best: ${best}`;
+  $('#over').hidden=false;
+}
+function pop(x,y,color,text){
+  for(let i=0;i<14;i++){const a=Math.random()*Math.PI*2,s=80+Math.random()*220;fx.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.6,color})}
+  if(text)fx.push({x,y,vy:-70,life:.9,text,color});
+}
+
+function update(dt){
+  mouth.x+=(mouth.tx-mouth.x)*Math.min(1,dt*18);mouth.y+=(mouth.ty-mouth.y)*Math.min(1,dt*18);
+  if(state!=='play')return;
+  t+=dt;spawnT-=dt;
+  if(spawnT<=0){spawn();spawnT=Math.max(.38,1.1-t/90)}
+  hunger-=dt*(.045+t/3000);
+  for(const it of items){
+    it.y+=it.vy*dt;it.rot+=it.vr*dt;
+    const near=Math.hypot(it.x-mouth.x,it.y-mouth.y)<it.r+mouth.w*.45;
+    if(mouth.seen&&mouth.open&&near){
+      it.dead=true;
+      if(it.bad){lives--;combo=0;shake=.35;flash=.3;buzz(150);beep(90,.3,'sawtooth',.1);pop(it.x,it.y,'#ff5a36','Ouch!');if(lives<=0)return end()}
+      else{combo++;const p=it.pts*Math.min(5,1+Math.floor(combo/5));score+=p;hunger=Math.min(1,hunger+(it.gold?.35:.14));buzz(15);beep(it.gold?1200:520+combo*20,.08);pop(it.x,it.y,it.gold?'#ffd23f':'#3ddc97','+'+p)}
+    }else if(it.y-it.r>H){it.dead=true;if(!it.bad)combo=0}
+  }
+  items=items.filter(i=>!i.dead);
+  if(hunger<=0){hunger=0;return end()}
+}
+
+// ---------- drawing ----------
+function circ(x,y,r,c){cx.fillStyle=c;cx.beginPath();cx.arc(x,y,r,0,Math.PI*2);cx.fill()}
+function sprite(it){
+  const {x,y,r}=it;cx.save();cx.translate(x,y);cx.rotate(it.rot);
+  cx.shadowColor='rgba(0,0,0,.35)';cx.shadowBlur=10;cx.shadowOffsetY=4;
+  if(it.k==='donut'){cx.lineWidth=r*.68;cx.strokeStyle='#e2a55a';cx.beginPath();cx.arc(0,0,r*.66,0,7);cx.stroke();cx.shadowColor='transparent';cx.lineWidth=r*.5;cx.strokeStyle='#ff7eb6';cx.beginPath();cx.arc(0,0,r*.64,0,7);cx.stroke();
+    ['#fff','#ffd23f','#3ddc97','#5ab8ff'].forEach((c,i)=>{for(let j=0;j<2;j++){const a=i*1.6+j*3.1;cx.fillStyle=c;cx.save();cx.translate(Math.cos(a)*r*.6,Math.sin(a)*r*.6);cx.rotate(a);cx.fillRect(-r*.12,-r*.04,r*.24,r*.08);cx.restore()}})}
+  else if(it.k==='berry'){cx.fillStyle='#ff3b4e';cx.beginPath();cx.moveTo(0,r);cx.bezierCurveTo(-r*1.2,r*.1,-r,-r*.8,0,-r*.6);cx.bezierCurveTo(r,-r*.8,r*1.2,r*.1,0,r);cx.fill();cx.shadowColor='transparent';
+    cx.fillStyle='#ffe9a8';for(let i=0;i<7;i++){const a=i*2.4,d=r*.5*((i%3)/3+.3);cx.beginPath();cx.ellipse(Math.cos(a)*d,Math.sin(a)*d*.8,r*.05,r*.08,0,0,7);cx.fill()}
+    cx.fillStyle='#2fb36b';for(let i=-2;i<=2;i++){cx.beginPath();cx.ellipse(i*r*.18,-r*.68,r*.12,r*.28,i*.5,0,7);cx.fill()}}
+  else if(it.k==='cherry'){cx.strokeStyle='#3b7a2a';cx.lineWidth=r*.1;cx.beginPath();cx.moveTo(-r*.4,r*.1);cx.quadraticCurveTo(-r*.2,-r*.8,r*.2,-r);cx.moveTo(r*.45,r*.15);cx.quadraticCurveTo(r*.4,-r*.6,r*.2,-r);cx.stroke();
+    circ(-r*.45,r*.35,r*.5,'#d1123f');circ(r*.45,r*.4,r*.5,'#e51b4b');cx.shadowColor='transparent';circ(-r*.6,r*.2,r*.12,'rgba(255,255,255,.6)');circ(r*.3,r*.25,r*.12,'rgba(255,255,255,.6)')}
+  else if(it.k==='cookie'){circ(0,0,r,'#d99a4e');cx.shadowColor='transparent';[[.3,-.4],[-.45,-.1],[.1,.35],[.5,.3],[-.2,.55],[-.1,-.6]].forEach(([a,b])=>circ(a*r,b*r,r*.14,'#4a2c1a'))}
+  else if(it.k==='star'){cx.fillStyle='#ffd23f';cx.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,d=i%2?r*.45:r*1.05;cx.lineTo(Math.cos(a)*d,Math.sin(a)*d)}cx.closePath();cx.fill();cx.shadowColor='transparent';cx.strokeStyle='#fff6c4';cx.lineWidth=3;cx.stroke()}
+  else if(it.k==='bomb'){circ(0,r*.1,r*.9,'#22252b');cx.shadowColor='transparent';cx.fillStyle='#444a54';cx.fillRect(-r*.25,-r*.95,r*.5,r*.3);
+    cx.strokeStyle='#c9a26b';cx.lineWidth=r*.1;cx.beginPath();cx.moveTo(0,-r*.95);cx.quadraticCurveTo(r*.4,-r*1.4,r*.6,-r*1.15);cx.stroke();
+    circ(r*.62,-r*1.15,r*(.16+Math.random()*.1),'#ffb400');circ(-r*.35,-r*.2,r*.18,'rgba(255,255,255,.25)')}
+  cx.restore();
+}
+function drawBG(){
+  if(input==='cam'&&video.readyState>=2){
+    const {ox,oy,dw,dh}=coverRect();cx.save();cx.translate(W,0);cx.scale(-1,1);cx.drawImage(video,ox,oy,dw,dh);cx.restore();
+  }else{
+    cx.fillStyle='#ffd23f';cx.fillRect(0,0,W,H);cx.fillStyle='#ffc21a';
+    for(let y=0;y<H+40;y+=40)for(let x=(y/40%2)*20;x<W+40;x+=40){cx.beginPath();cx.arc(x,y,5,0,7);cx.fill()}
+  }
+}
+function drawMouth(){
+  if(!mouth.seen)return;
+  const {x,y,w}=mouth;
+  if(input==='touch'){
+    const o=mouth.open?1:0;
+    cx.fillStyle='#ff3d7f';cx.beginPath();cx.ellipse(x,y,w*.55,w*(.12+.36*o),0,0,7);cx.fill();
+    if(o){cx.fillStyle='#5a0d2a';cx.beginPath();cx.ellipse(x,y,w*.42,w*.32,0,0,7);cx.fill();cx.fillStyle='#ff8fb5';cx.beginPath();cx.ellipse(x,y+w*.16,w*.24,w*.12,0,0,7);cx.fill()}
+    circ(x-w*.42,y-w*.9,w*.16,'#14272b');circ(x+w*.42,y-w*.9,w*.16,'#14272b');circ(x-w*.38,y-w*.95,w*.05,'#fff');circ(x+w*.46,y-w*.95,w*.05,'#fff');
+  }else{
+    cx.lineWidth=5;cx.strokeStyle=mouth.open?'#3ddc97':'rgba(255,255,255,.75)';cx.setLineDash(mouth.open?[]:[8,8]);
+    cx.beginPath();cx.arc(x,y,w*.6,0,7);cx.stroke();cx.setLineDash([]);
+  }
+}
+function heart(x,y,s,c){cx.fillStyle=c;cx.beginPath();cx.moveTo(x,y+s*.35);cx.bezierCurveTo(x-s*.9,y-s*.3,x-s*.3,y-s*.9,x,y-s*.35);cx.bezierCurveTo(x+s*.3,y-s*.9,x+s*.9,y-s*.3,x,y+s*.35);cx.fill()}
+function drawHUD(){
+  const top=Math.max(14,parseInt(getComputedStyle(document.body).paddingTop)||0)+14;
+  cx.font="800 34px 'Baloo 2',system-ui";cx.textAlign='left';cx.textBaseline='top';
+  cx.lineWidth=6;cx.strokeStyle='#14272b';cx.strokeText(score,16,top);cx.fillStyle='#fff8e1';cx.fillText(score,16,top);
+  if(combo>=5){cx.font="800 18px 'Baloo 2',system-ui";const m=`x${Math.min(5,1+Math.floor(combo/5))} combo`;cx.strokeText(m,16,top+40);cx.fillStyle='#ffd23f';cx.fillText(m,16,top+40)}
+  for(let i=0;i<3;i++)heart(W-30-i*36,top+18,26,i<lives?'#ff3d7f':'rgba(20,39,43,.45)');
+  const bw=Math.min(260,W-40),bx=(W-bw)/2,by=top+50;
+  cx.fillStyle='rgba(20,39,43,.7)';cx.beginPath();cx.roundRect(bx-4,by-4,bw+8,22,11);cx.fill();
+  cx.fillStyle=hunger<.25?'#ff5a36':'#3ddc97';cx.beginPath();cx.roundRect(bx,by,bw*hunger,14,7);cx.fill();
+  cx.font="600 13px 'Baloo 2',system-ui";cx.textAlign='center';cx.fillStyle='#fff8e1';cx.strokeStyle='#14272b';cx.lineWidth=4;cx.strokeText('hunger',W/2,by+18);cx.fillText('hunger',W/2,by+18);
+  if(input==='cam'&&!mouth.seen){cx.font="800 22px 'Baloo 2',system-ui";cx.strokeText('Show your face to the camera',W/2,H/2);cx.fillText('Show your face to the camera',W/2,H/2)}
+}
+function drawFX(dt){
+  for(const p of fx){p.life-=dt;p.x+=(p.vx||0)*dt;p.y+=p.vy*dt;if(!p.text)p.vy+=500*dt;cx.globalAlpha=Math.max(0,p.life/.9);
+    if(p.text){cx.font="800 26px 'Baloo 2',system-ui";cx.textAlign='center';cx.lineWidth=5;cx.strokeStyle='#14272b';cx.strokeText(p.text,p.x,p.y);cx.fillStyle=p.color;cx.fillText(p.text,p.x,p.y)}
+    else circ(p.x,p.y,4,p.color)}
+  cx.globalAlpha=1;fx=fx.filter(p=>p.life>0);
+}
+
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  try{track()}catch(e){}
+  update(dt);
+  cx.save();if(shake>0){shake-=dt;cx.translate((Math.random()-.5)*14,(Math.random()-.5)*14)}
+  drawBG();items.forEach(sprite);drawMouth();drawFX(dt);
+  if(flash>0){flash-=dt;cx.fillStyle=`rgba(255,60,40,${flash})`;cx.fillRect(0,0,W,H)}
+  cx.restore();
+  if(state==='play')drawHUD();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+$('#playCam').onclick=async()=>{
+  unlockAudio();
+  try{if(!landmarker)await startCamera();start('cam')}
+  catch(e){$('#msg').textContent="The camera isn't available here, so try touch mode. In the installed app it asks for camera permission."}
+};
+$('#playTouch').onclick=()=>{unlockAudio();start('touch')};
+$('#again').onclick=()=>start(input);
+$('#home').onclick=()=>{state='menu';items=[];$('#over').hidden=true;$('#menu').hidden=false;showBest()};
+
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+}
+</script>
+</body>
+</html>
